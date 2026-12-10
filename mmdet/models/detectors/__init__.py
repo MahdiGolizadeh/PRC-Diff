@@ -58,10 +58,6 @@ from .yolact import YOLACT
 from .yolo import YOLOV3
 from .yolof import YOLOF
 from .yolox import YOLOX
-from .Z_domain_adaptation_detector import DomainAdaptationDetector
-from .Z_diff_semi_base import SemiBaseDiffDetector
-from .Z_diffusion_detector import DiffusionDetector
-from .Z_domain_generalization_detector import DomainGeneralizationDetector
 __all__ = [
     'ATSS', 'BaseDetector', 'SingleStageDetector', 'TwoStageDetector', 'RPN',
     'KnowledgeDistillationSingleStageDetector', 'FastRCNN', 'FasterRCNN',
@@ -74,6 +70,5 @@ __all__ = [
     'MaskFormer', 'DDOD', 'Mask2Former', 'SemiBaseDetector', 'SoftTeacher',
     'RTMDet', 'Detectron2Wrapper', 'CrowdDet', 'CondInst', 'BoxInst',
     'DetectionTransformer', 'ConditionalDETR', 'DINO', 'DABDETR', 'GLIP',
-    'DDQDETR', 'GroundingDINO', 'DomainAdaptationDetector',
-    'SemiBaseDiffDetector', 'DiffusionDetector', 'DomainGeneralizationDetector'
+    'DDQDETR', 'GroundingDINO'
 ]

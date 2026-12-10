@@ -1,0 +1,2 @@
+_base_: stage2_default.yaml
+view_sampling: {mode: mixed, p_clean: 0.25}

@@ -1,0 +1,34 @@
+seed: 23
+stage1:
+  config: prc_diff/configs/stage1_default.yaml
+  checkpoint: null
+dataset: {root: /data/SIM10K, train_split: train, val_split: val, classes: [car], auto_create_split: true, val_fraction: 0.1}
+student:
+  architecture: faster_rcnn_r101_fpn
+  detector_config: prc_diff/configs/stage2_student_r101.py
+  init_checkpoint: null
+  student_learning_rate: null
+  backbone_learning_rate: null
+  projection_learning_rate: null
+view_sampling: {mode: mixed, p_clean: 0.25}
+roi: {foreground_iou: 0.5, background_iou: 0.05, max_foreground_per_object: 4, max_background: 4, align_size: 7}
+correlation: {max_resolution: 32, level_weights: [0.25, 0.25, 0.25, 0.25], epsilon: 1.0e-8, pooling: average}
+kd: {temperature: 2.0, box_weight: 1.0}
+contrastive: {enabled: true}
+loss_weights: {feature: 0.5, object: 1.0, contrastive: 0.1}
+training:
+  epochs: 50
+  max_iters: 20000
+  batch_size: 1
+  workers: 2
+  optimizer: SGD
+  learning_rate: 0.02
+  momentum: 0.9
+  weight_decay: 0.0001
+  clip_grad_norm: 2.0
+  auto_scale_lr: {enabled: true, base_batch_size: 16}
+  scheduler: {type: linear_warmup_multistep, warmup_iters: 500, warmup_start_factor: 0.001, milestones: [18000], gamma: 0.1}
+  validation_frequency: 5
+  checkpoint_frequency: 1
+  mixed_precision: true
+logging: {frequency: 20}

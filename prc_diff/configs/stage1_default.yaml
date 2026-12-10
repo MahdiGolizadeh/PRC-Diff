@@ -1,0 +1,54 @@
+seed: 17
+dataset:
+  root: /data/SIM10K
+  train_split: train
+  val_split: val
+  classes: [car]
+  auto_create_split: true
+  val_fraction: 0.1
+  max_size: 640
+  pad_divisor: 64
+diffusion:
+  model_id: runwayml/stable-diffusion-v1-5
+  timestep: 100
+  neutral_prompt: ""
+  prompt_count: 2
+  prompt_seed: 17
+prompts:
+  weather: ["a foggy photo", "a dense fog photo", "a hazy photo", "a rainy photo", "a heavy rain photo", "a snowy photo", "an overcast photo", "a sunny photo"]
+  time_of_day: ["a daytime photo", "a golden hour photo", "a dusk photo", "a dawn photo", "a nighttime photo"]
+mask: {p5: null, p95: null, min_value: 0.3, max_value: 1.0}
+injection: {warmup_start: 0.1, maximum: 0.5, ramp_epochs: 10}
+model:
+  detector_config: prc_diff/configs/stage1_faster_rcnn_head.py
+  # SD1.5 U-Net up-block conv and cross-attention channels concatenated per level.
+  decoder_channels: [2560, 2560, 1280, 640]
+  pyramid_channels: 256
+  roi_size: 7
+  embedding_dim: 128
+training:
+  epochs: 50
+  warmup_epochs: 1
+  batch_size: 1
+  workers: 2
+  learning_rate: 0.02
+  momentum: 0.9
+  weight_decay: 0.0001
+  auto_scale_lr: {enabled: true, base_batch_size: 16}
+  optimizer: SGD
+  mixed_precision: true
+  max_iters: 20000
+  scheduler: {type: MultiStepLR, args: {milestones: [45], gamma: 0.1}}
+  lambda_detection_prompted: 1.0
+  lambda_js: 1.0
+  lambda_pioc: 1.0
+  validation_frequency: 5
+loss:
+  lambda_class: 1.0
+  lambda_uniformity: 1.0
+  lambda_prototype: 1.0
+  uniformity_margin: 0.2
+  prototype_momentum: 0.99
+  pioc_alignment: cosine_distance
+  pioc_uniformity: relu_margin
+roi: {foreground_iou: 0.5, background_iou: 0.05, max_foreground_per_object: 4, max_background: 4}
