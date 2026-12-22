@@ -25,10 +25,10 @@ def test_mask_and_residual():
     assert m[2,2] < m[7,7]  # low saliency has stronger protection
 
 def test_aggregation_and_gradients():
-    model=FeatureAggregation([4,8,16,32]); xs=[torch.randn(2,c,s,s,requires_grad=True) for c,s in zip([4,8,16,32],[8,16,32,64])]
+    model=FeatureAggregation([4,8,16,32], bottleneck_channels=16); xs=[torch.randn(2,c,s,s,requires_grad=True) for c,s in zip([4,8,16,32],[8,16,32,64])]
     out=model(xs); assert list(out)==["P2","P3","P4","P5"]
     assert [x.shape[1] for x in out.values()] == [256]*4
-    assert [x.shape[-1] for x in out.values()] == [64,32,16,8]
+    assert [x.shape[-1] for x in out.values()] == [128,64,32,16]
     sum(x.mean() for x in out.values()).backward(); assert xs[0].grad is not None
 
 def test_roi_assignments_and_kd():
@@ -59,6 +59,33 @@ def test_reproducible_prompts_and_prototype_absent_class():
     bank.update(torch.tensor([[1.,0,0,0]]),torch.tensor([1]))
     before=bank.values.clone(); bank.update(torch.tensor([[0.,1,0,0]]),torch.tensor([2]))
     assert torch.equal(bank.values[0],before[0]) and bank.initialized[2]
+
+
+def test_optional_prompt_combinations():
+    vocab={"weather":["a foggy photo"],"time":["a nighttime photo"]}
+    plain=PromptSampler(k=2, seed=3, vocabulary=vocab)
+    assert set(plain.sample()) == {"a foggy photo","a nighttime photo"}
+    combined=PromptSampler(k=1, seed=3, vocabulary=vocab, combinations_config={"enabled":True})
+    assert combined.sample() == ["a photo with foggy and nighttime conditions"]
+    state=combined.state_dict()
+    expected=combined.sample()
+    combined.load_state_dict(state)
+    assert combined.sample() == expected
+
+
+def test_optional_attribute_sampling():
+    from prc_diff.prompts import compose_attributes, sample_attributes
+    import random
+    groups={"time":["night"],"weather":["rainy"],"sensor":["dashcam"],"scene":["urban street"]}
+    probabilities={g:1 for g in groups}
+    attrs=sample_attributes(random.Random(1),groups,probabilities)
+    assert compose_attributes(attrs) == "a night rainy dashcam photo of an urban street"
+    sampler=PromptSampler(k=2, seed=7, attribute_config={
+        "enabled":True, "groups":groups, "probabilities":{"weather":1}})
+    assert sampler.sample() == ["a rainy photo", "a rainy photo"]
+    sampler=PromptSampler(k=1, seed=7, attribute_config={
+        "enabled":True, "groups":groups, "probabilities":{"time":.1}})
+    assert sampler.sample()[0] == "a night photo"
 
 def test_stage2_optional_regularizer_reuses_stage1_pioc():
     rois=build_shared_rois(torch.tensor([[1.,1.,9.,9.],[20.,20.,30.,30.]]),

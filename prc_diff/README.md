@@ -12,6 +12,24 @@ Prepare the dataset with `ImageSets/Main/{train,val}.txt`, `JPEGImages/`, and `A
 python -m prc_diff.train_stage1 --config prc_diff/configs/stage1_default.yaml
 ```
 
+The default `dataset.max_size` is 512 pixels on the longest side. Images retain their aspect ratio and are padded to multiples of 64. Stage 2 uses the Stage 1 resize settings. A square 512 × 512 input produces a 64 × 64 diffusion latent. The diffusion model remains frozen.
+
+The aggregation module fuses the four decoder levels and uses a learned transposed convolution and residual refinement to produce P2 at stride 4. It returns P2–P5 at strides 4, 8, 16 and 32. The stride-64 input contributes through top-down fusion. Stage 2 pairs these outputs with the first four ResNet FPN levels.
+
+The Stage 1 detector applies a trainable four-level FPN neck to the aggregated maps before RPN and RoI heads. Stage 2 uses the same teacher neck, loaded from the Stage 1 checkpoint and frozen during distillation.
+
+## Explore prompt residuals in Colab
+
+Run `notebooks/extract_prompt_residuals_colab.ipynb` with a GPU and Google Drive mounted. Set the image directory and model ID, and make the current repository available in Colab. Install PyTorch, Diffusers, Transformers, Pillow, NumPy and Matplotlib if needed. The notebook saves resumable per-image shards with layer and prompt metadata. It can use fixed prompts or the repository's attribute sampler.
+
+Run `notebooks/analyze_prompt_residuals_colab.ipynb` to plot PCA and K-means per layer. It requires scikit-learn and exports coordinates and cluster labels to Drive. The extraction notebook also previews a residual L2 heatmap. Saved residuals are raw prompt-minus-neutral features before mask and strength injection.
+
+Prompt combinations are disabled by default. Set `prompt_combinations.enabled: true` in the Stage 1 YAML to sample pairs from distinct vocabulary groups. The configurable template uses `{first}` and `{second}` after removing the leading article and trailing “photo”. Stage 2 uses the Stage 1 setting.
+
+For independent attribute sampling, enable `prompt_attributes.enabled` and leave `prompt_combinations.enabled` false. Each time, weather, sensor and scene group is activated with its configured probability, then one attribute is chosen uniformly. Empty draws are resampled. The probabilities in the YAML are example settings and can be changed. Each of the K prompted views is sampled independently, with the neutral view shared. Scene context is optional by setting its probability to zero. Stage 2 inherits these settings from Stage 1.
+
+Aggregation first projects each decoder level through a configurable 512-channel bottleneck to 256 channels. After top-down fusion and stride-4 upsampling, a PANet-style bottom-up path adds downsampled fine features to coarser levels. The resulting four maps feed the detector FPN.
+
 The trainer estimates global p5/p95 saliency values from the training split on its first run and records them in the experiment config and checkpoints. It selects checkpoints using SIM10K validation AP@0.5 (11-point VOC interpolation). `--resume CHECKPOINT` restores model, optimizer, prototypes, prompt sampling state, and random-number-generator state.
 
 ## Stage 2: distill to a student
@@ -30,7 +48,7 @@ Student-only image inference is available through `prc_diff.inference.predict_im
 
 ## Explicit assumptions and unresolved method choices
 
-- The notebook exposes four convolutional decoder levels but three cross-attention outputs. The extractor hooks all available up-block cross-attention outputs, then resizes the nearest captured attention map to the decoder level with no attention tap. This fallback is isolated in `diffusion.py` and must be checked against the installed Diffusers SD1.5 module shapes. Configure `model.decoder_channels` to match the verified concatenated channel counts.
+- The extractor concatenates three internal ResNet `conv2` outputs per block and three post-feed-forward transformer outputs in L1–L3. L0 has no transformer taps. The default `model.decoder_channels` is `[3840, 7680, 3840, 1920]`. Features are captured before block upsampling. Verify shapes against the selected checkpoint.
 - The supplied Stage 1 text does not fully specify the PIOC alignment/uniformity equations or feature-aggregation fusion details. The implementation uses cosine-distance object/class alignment, a configurable cosine hinge for uniformity, and trainable weighted top-down fusion. The initial mask strength, uniformity margin, and fusion settings are configurable; these are implementation defaults, not additional claims about a finalized research equation.
 - Stage 2 feature/object KD weights default to 0.5/1.0, correlation level weights start equal, and box KD weight defaults to 1.0. The Stage 2 contrastive term reuses the Stage 1 PIOC objective; its optional student EMA prototypes are separate from the frozen teacher's prototypes. The total contrastive multiplier defaults to 0.1 and should be selected or confirmed for the final experiment.
 - The selected validation metric is AP@0.5 with VOC 11-point interpolation, rather than COCO AP@[.5:.95].

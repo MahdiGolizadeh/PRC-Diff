@@ -1,12 +1,5 @@
-"""Frozen Stable Diffusion 1.5 encoder and four-level U-Net feature taps.
-
-Diffusers block locations are configurable. SD1.5 has three cross-attention
-upsampling blocks but four decoder outputs, so a level without attention uses
-the nearest captured attention map resized to that decoder output. This explicit
-fallback follows the notebook's 4-convolution/3-attention tap layout.
-"""
+"""Frozen SD1.5 encoder and 21 internal U-Net decoder feature taps."""
 from __future__ import annotations
-from contextlib import contextmanager
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -52,11 +45,15 @@ class SD15FeatureExtractor(nn.Module):
         self._capture = None
         for i in self.up_block_indices:
             block = self.unet.up_blocks[i]
-            self._handles.append(block.register_forward_hook(self._make_hook(f"conv{i}")))
+            for j, resnet in enumerate(block.resnets):
+                # Match the historical extractor: conv2 before the residual addition.
+                self._handles.append(resnet.conv2.register_forward_hook(self._make_hook(f"r{i}_{j}")))
             attentions = getattr(block, "attentions", None)
-            if attentions is not None and len(attentions):
-                attn2 = attentions[-1].transformer_blocks[-1].attn2
-                self._handles.append(attn2.register_forward_hook(self._make_hook(f"attn{i}")))
+            if attentions is not None:
+                for j, attention in enumerate(attentions):
+                    # Historical CA features are full transformer outputs after FF.
+                    transformer = attention.transformer_blocks[0]
+                    self._handles.append(transformer.register_forward_hook(self._make_hook(f"ca{i}_{j}")))
 
     def _make_hook(self, key):
         def hook(_module, _inputs, output):
@@ -95,14 +92,23 @@ class SD15FeatureExtractor(nn.Module):
         captured, self._capture = self._capture, None
         features = {}
         for i in self.up_block_indices:
-            conv = captured.get(f"conv{i}")
-            if conv is None: raise RuntimeError(f"U-Net convolution feature hook missing at up block {i}")
-            if conv.ndim != 4: raise ValueError(f"up block {i} output must be BCHW, got {tuple(conv.shape)}")
-            b, c, h, w = conv.shape
-            attention_levels = [(int(k[4:]), v) for k,v in captured.items() if k.startswith("attn")]
-            if not attention_levels: raise RuntimeError("no cross-attention outputs captured from selected U-Net blocks")
-            _source_i, attn = min(attention_levels, key=lambda pair: abs(pair[0]-i))
-            features[f"L{i}"] = concatenate_conv_attention(conv,attn)
+            parts = []
+            block = self.unet.up_blocks[i]
+            for j, _ in enumerate(block.resnets):
+                res = captured.get(f"r{i}_{j}")
+                if res is None or res.ndim != 4:
+                    raise RuntimeError(f"Missing or invalid ResNet tap {(i, j)}")
+                parts.append(res)
+            for j, _ in enumerate(getattr(block, "attentions", ())):
+                ca = captured.get(f"ca{i}_{j}")
+                if ca is None: raise RuntimeError(f"Missing transformer tap {(i, j)}")
+                b, _, h, w = parts[j].shape
+                if ca.ndim == 3 and ca.shape[:2] == (b, h * w):
+                    ca = ca.transpose(1, 2).reshape(b, -1, h, w)
+                if ca.ndim != 4 or ca.shape[0] != b or ca.shape[-2:] != (h, w):
+                    raise ValueError(f"Transformer tap {(i, j)} has incompatible shape {tuple(ca.shape)}")
+                parts.append(ca)
+            features[f"L{i}"] = torch.cat(parts, dim=1)
         if len(features) != 4: raise RuntimeError("exactly four decoder levels are required")
         return features
 

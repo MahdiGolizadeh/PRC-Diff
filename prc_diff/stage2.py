@@ -155,8 +155,7 @@ class Stage2Trainer:
         configs=[self.view_sampler.sample(self.prompt_sampler,strength) for _ in batch["images"]]
         with torch.no_grad():
             teacher_features=self.teacher_view_builder(batch,configs)
-            teacher_aggregation=self.teacher.model.aggregation(teacher_features)
-            teacher_pyramid=tuple(teacher_aggregation[f"P{i}"] for i in range(2,6))
+            teacher_pyramid=self.teacher.model.extract_pyramid(teacher_features)
             targets=self.target_generator(teacher_pyramid,batch["data_samples"],batch["boxes"],
                                           batch["labels"],batch["image_ids"])
         weights=self.cfg.get("loss_weights",{})

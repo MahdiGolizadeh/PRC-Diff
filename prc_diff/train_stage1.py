@@ -37,7 +37,7 @@ def _evaluate(model,diffusion,loader,device,timestep,seed,neutral_prompt=""):
         noise=torch.randn((len(images),4,images.shape[-2]//8,images.shape[-1]//8),generator=gen,device=device)
         zt,_,t=diffusion.noisy_latent(images,timestep,noise)
         neutral=diffusion.extract(zt,t,[neutral_prompt]*len(images))
-        pyramid=tuple(model.aggregation(neutral)[f"P{i}"] for i in range(2,6))
+        pyramid=model.extract_pyramid(neutral)
         outputs=head.predict(pyramid,samples)
         for out,boxes,labels in zip(outputs,batch["boxes"],batch["labels"]):
             all_preds.append({"boxes":out.bboxes.detach().cpu(),"scores":out.scores.detach().cpu(),"labels":out.labels.detach().cpu()})
@@ -93,12 +93,12 @@ def main():
     if p5 is None or p95 is None:
         p5,p95=estimate_saliency_percentiles((sample["image"] for sample in train_set),seed=cfg["seed"])
         cfg["mask"]["p5"],cfg["mask"]["p95"]=p5,p95
-    prompt_sampler=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""))
+    prompt_sampler=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""),cfg.get("prompt_combinations"),cfg.get("prompt_attributes"))
     view_builder=Stage1ViewBuilder(diffusion,prompt_sampler,diffusion_cfg.get("timestep",100),diffusion_cfg.get("neutral_prompt",""),p5,p95)
     detector,cfg_model=build_detector(cfg["model"]["detector_config"],device=device)
     detector.backbone.requires_grad_(False); detector.backbone.eval()
-    if getattr(detector,"neck",None) is not None: detector.neck.requires_grad_(False); detector.neck.eval()
-    aggregation=FeatureAggregation(cfg["model"]["decoder_channels"],cfg["model"].get("pyramid_channels",256))
+    aggregation=FeatureAggregation(cfg["model"]["decoder_channels"],cfg["model"].get("pyramid_channels",256),
+                                   cfg["model"].get("aggregation_bottleneck_channels",512))
     model=Stage1TrainableModel(aggregation,detector,cfg["model"].get("roi_size",7),len(cfg["dataset"]["classes"]),
         (cfg["loss"].get("lambda_class",1.),cfg["loss"].get("lambda_uniformity",1.),cfg["loss"].get("lambda_prototype",1.)),
         cfg["model"].get("embedding_dim",128),cfg["loss"].get("uniformity_margin",.2)).to(device)
@@ -108,7 +108,7 @@ def main():
     if scale_cfg.get("enabled",False):
         world=torch.distributed.get_world_size() if torch.distributed.is_available() and torch.distributed.is_initialized() else 1
         lr*=batch_size*world/scale_cfg.get("base_batch_size",16)
-    optimizer=build_optimizer([model.aggregation,detector.rpn_head,detector.roi_head,model.projection],lr,
+    optimizer=build_optimizer([model.aggregation,detector.neck,detector.rpn_head,detector.roi_head,model.projection],lr,
         cfg["training"]["weight_decay"],cfg["training"]["optimizer"],
         {"momentum":cfg["training"].get("momentum",.9)} if cfg["training"]["optimizer"]=="SGD" else {})
     scheduler_cfg=cfg["training"].get("scheduler")
@@ -153,7 +153,6 @@ def main():
         if not start_epoch: writer.writeheader()
         for epoch in range(start_epoch,cfg["training"]["epochs"]):
             model.train(); detector.backbone.eval()
-            if getattr(detector,"neck",None) is not None: detector.neck.eval()
             totals=[]; metrics={}; foreground_count=0; background_count=0
             for iteration,batch in enumerate(train_loader):
                 batch["data_samples"]=_samples(batch,device)

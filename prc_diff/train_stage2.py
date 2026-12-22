@@ -81,7 +81,8 @@ def main():
 
     # Reconstruct the selected Stage 1 model and load its trainable teacher checkpoint.
     teacher_detector,_=build_detector(stage1_cfg["model"]["detector_config"],device=device)
-    teacher_agg=FeatureAggregation(stage1_cfg["model"]["decoder_channels"],stage1_cfg["model"].get("pyramid_channels",256))
+    teacher_agg=FeatureAggregation(stage1_cfg["model"]["decoder_channels"],stage1_cfg["model"].get("pyramid_channels",256),
+                                   stage1_cfg["model"].get("aggregation_bottleneck_channels",512))
     teacher_model=Stage1TrainableModel(teacher_agg,teacher_detector,stage1_cfg["model"].get("roi_size",7),len(stage1_cfg["dataset"]["classes"]),
         (stage1_cfg["loss"].get("lambda_class",1.),stage1_cfg["loss"].get("lambda_uniformity",1.),stage1_cfg["loss"].get("lambda_prototype",1.)),
         stage1_cfg["model"].get("embedding_dim",128),stage1_cfg["loss"].get("uniformity_margin",.2)).to(device)
@@ -93,7 +94,7 @@ def main():
     diffusion_cfg=stage1_cfg["diffusion"]
     diffusion=SD15FeatureExtractor(diffusion_cfg["model_id"],device=device)
     p5,p95=stage1_cfg["mask"]["p5"],stage1_cfg["mask"]["p95"]
-    prompts=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),stage1_cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""))
+    prompts=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),stage1_cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""),stage1_cfg.get("prompt_combinations"),stage1_cfg.get("prompt_attributes"))
     mode=cfg["view_sampling"]
     timestep=diffusion_cfg.get("timestep",100); timesteps=timestep if isinstance(timestep,list) else [timestep]
     sampler=TeacherViewSampler(mode.get("mode","mixed"),mode.get("p_clean",.25),cfg["seed"],timesteps)

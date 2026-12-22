@@ -6,7 +6,7 @@ dataset:
   classes: [car]
   auto_create_split: true
   val_fraction: 0.1
-  max_size: 640
+  max_size: 512
   pad_divisor: 64
 diffusion:
   model_id: runwayml/stable-diffusion-v1-5
@@ -17,13 +17,26 @@ diffusion:
 prompts:
   weather: ["a foggy photo", "a dense fog photo", "a hazy photo", "a rainy photo", "a heavy rain photo", "a snowy photo", "an overcast photo", "a sunny photo"]
   time_of_day: ["a daytime photo", "a golden hour photo", "a dusk photo", "a dawn photo", "a nighttime photo"]
+prompt_combinations:
+  enabled: false
+  template: "a photo with {first} and {second} conditions"
+prompt_attributes:
+  enabled: false
+  # Example activation probabilities, configurable for each experiment.
+  probabilities: {time: 0.6, weather: 0.8, sensor: 0.4, scene: 0.3}
+  groups:
+    time: [daytime, golden hour, dusk, dawn, night]
+    weather: [foggy, dense fog, hazy, rainy, heavy rain, snowy, overcast, sunny]
+    sensor: [dashcam, low resolution, motion blur, film grain, overexposed, underexposed, JPEG compression, smartphone photo, real photograph]
+    scene: [urban street, highway, suburban road, parking lot]
 mask: {p5: null, p95: null, min_value: 0.3, max_value: 1.0}
 injection: {warmup_start: 0.1, maximum: 0.5, ramp_epochs: 10}
 model:
   detector_config: prc_diff/configs/stage1_faster_rcnn_head.py
-  # SD1.5 U-Net up-block conv and cross-attention channels concatenated per level.
-  decoder_channels: [2560, 2560, 1280, 640]
+  # Three ResNet taps per block plus three transformer taps for L1-L3.
+  decoder_channels: [3840, 7680, 3840, 1920]
   pyramid_channels: 256
+  aggregation_bottleneck_channels: 512
   roi_size: 7
   embedding_dim: 128
 training:

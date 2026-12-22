@@ -27,13 +27,16 @@ class Stage1TrainableModel(nn.Module):
     def train(self, mode=True):
         super().train(mode)
         self.detector.backbone.eval()
-        if getattr(self.detector,"neck",None) is not None: self.detector.neck.eval()
         return self
+
+    def extract_pyramid(self, features):
+        aggregated = self.aggregation(features)
+        return tuple(self.detector.neck(tuple(aggregated[f"P{i}"] for i in range(2, 6))))
 
     def forward_train(self, views, data_samples, gt_boxes, gt_labels, warmup=False,
                       lambda_prompt_detection=1., lambda_js=1., lambda_pioc=1., prototypes=None,
                       roi_cfg=None):
-        roi_cfg=roi_cfg or {}; pyramids=[tuple(self.aggregation(v)[f"P{i}"] for i in range(2,6)) for v in views]
+        roi_cfg=roi_cfg or {}; pyramids=[self.extract_pyramid(v) for v in views]
         losses_by_view=[]; proposals_by_view=[]
         for pyramid in pyramids:
             losses, proposals=self.heads.detection_losses(pyramid,data_samples)

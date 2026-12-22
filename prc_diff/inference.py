@@ -7,7 +7,7 @@ from .mmdet_adapter import build_detector, make_data_samples
 
 @torch.no_grad()
 def predict_image(image_path, detector_config="prc_diff/configs/stage2_student_r101.py",
-                  checkpoint="work_dirs/prc_diff_stage2/student_inference.pth", device=None, max_size=1024):
+                  checkpoint="work_dirs/prc_diff_stage2/student_inference.pth", device=None, max_size=512):
     device=torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     detector,_=build_detector(detector_config,checkpoint,device); detector.eval()
     image=Image.open(image_path).convert("RGB")
