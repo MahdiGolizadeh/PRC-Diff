@@ -101,7 +101,7 @@ def main():
                                    cfg["model"].get("aggregation_bottleneck_channels",512))
     model=Stage1TrainableModel(aggregation,detector,cfg["model"].get("roi_size",7),len(cfg["dataset"]["classes"]),
         (cfg["loss"].get("lambda_class",1.),cfg["loss"].get("lambda_uniformity",1.),cfg["loss"].get("lambda_prototype",1.)),
-        cfg["model"].get("embedding_dim",128),cfg["loss"].get("uniformity_margin",.2)).to(device)
+        cfg["model"].get("embedding_dim",128),cfg["loss"].get("uniformity_t",1.)).to(device)
     diffusion.eval()
     lr=cfg["training"]["learning_rate"]
     scale_cfg=cfg["training"].get("auto_scale_lr",{})

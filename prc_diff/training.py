@@ -64,7 +64,7 @@ class Stage1Trainer:
         self.model.train(); warmup=epoch<self.warmup_epochs
         strength=self.strength_scheduler(epoch)
         views=self.view_builder(batch,strength)
-        with torch.autocast(device_type=torch.device(self.model.aggregation.projections[0].weight.device).type,enabled=self.amp):
+        with torch.autocast(device_type=next(self.model.aggregation.parameters()).device.type,enabled=self.amp):
             losses=self.model.forward_train(views,batch["data_samples"],batch["boxes"],batch["labels"],
                 warmup=warmup,lambda_prompt_detection=self.loss_weights.get("prompt_detection",1.),
                 lambda_js=self.loss_weights.get("js",1.),lambda_pioc=self.loss_weights.get("pioc",1.),

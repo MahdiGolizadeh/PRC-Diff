@@ -18,11 +18,11 @@ class Stage1TrainableModel(nn.Module):
     of four BCHW levels per view). Stable Diffusion is kept external/frozen.
     """
     def __init__(self, aggregation, detector, roi_size=7, num_classes=1,
-                 pioc_weights=(1.,1.,1.), embedding_dim=128, uniformity_margin=.2):
+                 pioc_weights=(1.,1.,1.), embedding_dim=128, uniformity_t=1.):
         super().__init__(); self.aggregation=aggregation; self.detector=detector
         self.heads=FasterRCNNHeadAdapter(detector)
         self.projection=PIOCProjectionHead(256,roi_size,1024,embedding_dim)
-        self.num_classes=num_classes; self.pioc_weights=pioc_weights; self.uniformity_margin=uniformity_margin
+        self.num_classes=num_classes; self.pioc_weights=pioc_weights; self.uniformity_t=uniformity_t
 
     def train(self, mode=True):
         super().train(mode)
@@ -70,7 +70,7 @@ class Stage1TrainableModel(nn.Module):
             z=torch.cat(embeddings,0); repeated=RoiSet(combined.boxes.repeat(len(views),1),
                 combined.is_foreground.repeat(len(views)),combined.gt_indices.repeat(len(views)),
                 combined.labels.repeat(len(views)),combined.image_index.repeat(len(views)))
-            pmetrics=pioc_loss(z,repeated,*self.pioc_weights,prototypes=prototypes,uniformity_margin=self.uniformity_margin)
+            pmetrics=pioc_loss(z,repeated,*self.pioc_weights,prototypes=prototypes,uniformity_t=self.uniformity_t)
             if prototypes is not None and len(embeddings[0]):
                 fg=roi_sets[0].is_foreground
                 prototypes.update(embeddings[0][fg],roi_sets[0].labels[fg])

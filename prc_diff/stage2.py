@@ -23,16 +23,16 @@ class StudentPIOCRegularizer:
     embeddings. Teacher embeddings/prototypes are not transferred by this term.
     """
     def __init__(self, enabled=False, class_weight=1., uniformity_weight=1.,
-                 prototype_weight=1., uniformity_margin=.2, prototypes=None):
+                 prototype_weight=1., uniformity_t=1., prototypes=None):
         self.enabled=enabled; self.class_weight=class_weight
         self.uniformity_weight=uniformity_weight; self.prototype_weight=prototype_weight
-        self.uniformity_margin=uniformity_margin; self.prototypes=prototypes
+        self.uniformity_t=uniformity_t; self.prototypes=prototypes
     def __call__(self, embeddings, roi_set):
         if not self.enabled:
             zero=embeddings.sum()*0
             return {"total":zero,"object":zero,"class":zero,"uniformity":zero,"prototype":zero}
         losses=pioc_loss(embeddings.float(),roi_set,self.class_weight,self.uniformity_weight,
-                         self.prototype_weight,self.uniformity_margin,self.prototypes)
+                         self.prototype_weight,self.uniformity_t,self.prototypes)
         if self.prototypes is not None and roi_set.is_foreground.any():
             foreground=roi_set.is_foreground
             self.prototypes.update(embeddings.detach()[foreground],roi_set.labels[foreground])

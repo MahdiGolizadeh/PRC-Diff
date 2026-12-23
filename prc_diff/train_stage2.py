@@ -85,7 +85,7 @@ def main():
                                    stage1_cfg["model"].get("aggregation_bottleneck_channels",512))
     teacher_model=Stage1TrainableModel(teacher_agg,teacher_detector,stage1_cfg["model"].get("roi_size",7),len(stage1_cfg["dataset"]["classes"]),
         (stage1_cfg["loss"].get("lambda_class",1.),stage1_cfg["loss"].get("lambda_uniformity",1.),stage1_cfg["loss"].get("lambda_prototype",1.)),
-        stage1_cfg["model"].get("embedding_dim",128),stage1_cfg["loss"].get("uniformity_margin",.2)).to(device)
+        stage1_cfg["model"].get("embedding_dim",128),stage1_cfg["loss"].get("uniformity_t",1.)).to(device)
     teacher_state=torch.load(cfg["stage1"]["checkpoint"],map_location=device,weights_only=False)
     teacher_model.load_state_dict(teacher_state["modules"]["teacher"])
     if teacher_state.get("config",{}).get("mask"):
@@ -112,7 +112,7 @@ def main():
         stage1_cfg["loss"].get("prototype_momentum",.99),device)
     student_pioc=StudentPIOCRegularizer(contrastive_cfg.get("enabled",False),stage1_cfg["loss"].get("lambda_class",1.),
         stage1_cfg["loss"].get("lambda_uniformity",1.),stage1_cfg["loss"].get("lambda_prototype",1.),
-        stage1_cfg["loss"].get("uniformity_margin",.2),student_prototypes)
+        stage1_cfg["loss"].get("uniformity_t",1.),student_prototypes)
     trainer=Stage2Trainer(frozen_teacher,student,target_generator,optimizer,sampler,prompts,view_builder,cfg,device,strength_schedule,student_pioc)
     scheduler=None
     sched_cfg=cfg["training"].get("scheduler")
