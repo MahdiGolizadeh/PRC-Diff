@@ -107,6 +107,6 @@ If you use PRC-Diff or its code in your research, please cite this repository.
 @software{prcdiff,
   title = {PRC-Diff},
   author = {{PRC-Diff contributors}},
-  url = {https://github.com/MahdiGolizadeh/base1}
+  url = {https://github.com/MahdiGolizadeh/PRC-Diff}
 }
 ```
