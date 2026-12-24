@@ -98,3 +98,15 @@ print(prediction.pred_instances.scores)
 - [Analyze prompt residuals](notebooks/analyze_prompt_residuals_colab.ipynb) plots PCA and K-means results by decoder level.
 
 See [package documentation](prc_diff/README.md) for configuration details.
+
+## Citation
+
+If you use PRC-Diff or its code in your research, please cite this repository.
+
+```bibtex
+@software{prcdiff,
+  title = {PRC-Diff},
+  author = {{PRC-Diff contributors}},
+  url = {https://github.com/MahdiGolizadeh/base1}
+}
+```
