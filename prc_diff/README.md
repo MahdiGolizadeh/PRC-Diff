@@ -42,7 +42,7 @@ python -m prc_diff.train_stage2 --config prc_diff/configs/stage2_mixed.yaml --ex
 
 Use `stage2_clean_only.yaml` or `stage2_corrupted_only.yaml` for the two ablations. Set `stage1.checkpoint` to the selected Stage 1 checkpoint. The defaults use λ_f=0.5 and λ_o=1.0; these are method initialization choices, not values specified by the stage descriptions. The optimizer uses SGD, base LR 0.02, momentum 0.9, weight decay 0.0001, gradient clipping at 2, 500-iteration linear warm-up, and a 0.1 LR drop at 18,000/20,000 iterations. LR is auto-scaled from base batch size 16. These choices are configurable in YAML.
 
-Stage 2 contrastive learning reuses the same `pioc_loss` function as Stage 1 and applies it to student RoI embeddings with the shared RoI metadata. It uses the same object alignment, within-image class alignment, allowed negative pairs, and loss weights. It is enabled by default and can be disabled for an ablation with `contrastive.enabled: false`. A student-owned EMA prototype bank is updated from clean-source student embeddings; teacher embeddings and prototypes are not transferred. Its contribution is controlled by `loss_weights.contrastive`.
+Stage 2 contrastive learning reuses the same `pioc_loss` function as Stage 1 and applies it to student RoI embeddings with the shared RoI metadata. It uses the same object alignment, within-image class alignment, allowed negative pairs, and loss weights. It is disabled by default and can be enabled with `contrastive.enabled: true`. A student-owned EMA prototype bank is updated from clean-source student embeddings. Its contribution is controlled by `loss_weights.contrastive`. The [student PIOC ablation notebook](../notebooks/student_pioc_ablation.ipynb) compares both settings.
 
 Student-only image inference is available through `prc_diff.inference.predict_image`; it loads only the exported Faster R-CNN detector and does not load the teacher or diffusion model.
 
@@ -52,7 +52,7 @@ Student-only image inference is available through `prc_diff.inference.predict_im
 - PIOC uses cosine-distance object/class alignment and a balanced per-image log-mean uniformity loss. Each negative category uses the mean of exp(−t‖zᵢ−zⱼ‖²) on normalized embeddings. Present categories receive equal weight, and images without negatives are skipped. The configurable `uniformity_t` defaults to 1.0.
 - Stage 2 feature/object KD weights default to 0.5/1.0, correlation level weights start equal, and box KD weight defaults to 1.0. The Stage 2 contrastive term reuses the Stage 1 PIOC objective; its optional student EMA prototypes are separate from the frozen teacher's prototypes. The total contrastive multiplier defaults to 0.1 and should be selected or confirmed for the final experiment.
 - The selected validation metric is AP@0.5 with VOC 11-point interpolation, rather than COCO AP@[.5:.95].
-- The notebook supplies weather and time-of-day prompt terms but no sensor/rendering vocabulary. A project-specific sensor vocabulary can be added to the YAML without changing the sampler.
+- Optional attribute sampling supports time, weather, sensor and scene groups in the Stage 1 YAML.
 
 ## Verification status
 

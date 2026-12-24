@@ -100,11 +100,13 @@ def main():
     sampler=TeacherViewSampler(mode.get("mode","mixed"),mode.get("p_clean",.25),cfg["seed"],timesteps)
     injection=stage1_cfg["injection"]
     strength_schedule=InjectionStrengthScheduler(stage1_cfg["training"].get("warmup_epochs",5),injection.get("warmup_start",.1),injection.get("maximum",.5),injection.get("ramp_epochs",10))
-    view_builder=Stage2ViewBuilder(diffusion,diffusion_cfg.get("neutral_prompt",""),p5,p95)
+    view_builder=Stage2ViewBuilder(diffusion,diffusion_cfg.get("neutral_prompt",""),p5,p95,
+                                  stage1_cfg["mask"].get("min_value",.3),stage1_cfg["mask"].get("max_value",1.))
     target_generator=TeacherTargetGenerator(teacher_detector,roi_cfg=cfg.get("roi"))
 
     student_detector,_=build_detector(cfg["student"]["detector_config"],cfg["student"].get("init_checkpoint"),device)
-    student=StudentDetector(student_detector,cfg.get("roi",{}).get("align_size",7)).to(device)
+    student=StudentDetector(student_detector,cfg.get("roi",{}).get("align_size",7),
+                            stage1_cfg["model"].get("embedding_dim",128)).to(device)
     optimizer=_optimizer(student,cfg)
     assert_optimizer_excludes(optimizer,[frozen_teacher,teacher_detector,diffusion.vae,diffusion.text_encoder,diffusion.unet])
     contrastive_cfg=cfg.get("contrastive",{})
@@ -112,7 +114,7 @@ def main():
         stage1_cfg["loss"].get("prototype_momentum",.99),device)
     student_pioc=StudentPIOCRegularizer(contrastive_cfg.get("enabled",False),stage1_cfg["loss"].get("lambda_class",1.),
         stage1_cfg["loss"].get("lambda_uniformity",1.),stage1_cfg["loss"].get("lambda_prototype",1.),
-        stage1_cfg["loss"].get("uniformity_t",1.),student_prototypes)
+        stage1_cfg["loss"].get("uniformity_t",1.),student_prototypes,contrastive_cfg.get("object_weight",1.))
     trainer=Stage2Trainer(frozen_teacher,student,target_generator,optimizer,sampler,prompts,view_builder,cfg,device,strength_schedule,student_pioc)
     scheduler=None
     sched_cfg=cfg["training"].get("scheduler")
@@ -150,7 +152,7 @@ def main():
             np.random.set_state(rng["numpy"])
         manager.best=state.get("best_metric")
     with (work/"log.csv").open("a" if start else "w",newline="") as f, (work/"iterations.jsonl").open("a" if start else "w") as jf:
-        columns=["epoch","loss","detection","correlation","classification_kd","box_kd","contrastive","contrastive_object","contrastive_class","contrastive_uniformity","contrastive_prototype","source_val_map50","view_configs"]
+        columns=["epoch","loss","total","detection","correlation","classification_kd","box_kd","contrastive","contrastive_object","contrastive_class","contrastive_uniformity","contrastive_prototype","source_val_map50","view_configs"]
         writer=csv.DictWriter(f,fieldnames=columns)
         if not start: writer.writeheader()
         reached_max_iters=False

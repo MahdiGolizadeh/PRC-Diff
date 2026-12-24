@@ -45,7 +45,7 @@ def uniformity_loss(sim, rois: RoiSet, t=1.):
 
 
 def pioc_loss(embeddings, rois: RoiSet, lambda_class=1., lambda_uniformity=1.,
-              lambda_prototype=1., uniformity_t=1., prototypes=None):
+              lambda_prototype=1., uniformity_t=1., prototypes=None, lambda_object=1.):
     """Object/class alignment, balanced uniformity and prototype alignment."""
     z = F.normalize(embeddings, dim=-1, eps=1e-8)
     sim = z @ z.T; n = len(z)
@@ -76,6 +76,6 @@ def pioc_loss(embeddings, rois: RoiSet, lambda_class=1., lambda_uniformity=1.,
     if prototypes is not None and rois.is_foreground.any():
         valid = rois.is_foreground & prototypes.initialized[rois.labels.clamp_min(0)]
         if valid.any(): proto_loss = (1 - (z[valid] * prototypes.values[rois.labels[valid]]).sum(-1)).mean()
-    total = obj_loss + lambda_class*cls_loss + lambda_uniformity*uni_loss + lambda_prototype*proto_loss
+    total = lambda_object*obj_loss + lambda_class*cls_loss + lambda_uniformity*uni_loss + lambda_prototype*proto_loss
     return {"total": total, "object": obj_loss, "class": cls_loss,
             "uniformity": uni_loss, "prototype": proto_loss}

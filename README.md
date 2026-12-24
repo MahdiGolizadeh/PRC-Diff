@@ -1,52 +1,100 @@
-# PRC-Diff: two-stage diffusion-guided detection
+# PRC-Diff
 
-This repository contains the Stage 1 teacher, Stage 2 student distillation, optional ablations, and student-only inference implementation. Training targets VOC-style SIM10K with the `car` class by default. The vendored `mmdet/` directory supplies the MMDetection framework components used by these pipelines.
+PRC-Diff trains an object detector using a diffusion teacher and distills it into a ResNet-101 Faster R-CNN student. The default experiment uses VOC style SIM10K annotations for cars.
 
-## Colab notebooks
+## Method
 
-Open a notebook under [`prc_diff/notebooks`](prc_diff/notebooks) in Colab and select a T4 GPU when available. The notebooks create a Python 3.10 environment with PyTorch 2.1.0 + CUDA 12.1, MMCV 2.1.0, MMEngine 0.10.7, MMDetection 3.3.0, and Diffusers 0.30.0. This isolates the legacy-compatible stack from Colab's changing system Python. GPU type and availability depend on the Colab runtime.
+### Stage 1 — Train the teacher
 
-- `stage1_teacher_t4.ipynb`: Stage 1 teacher training.
-- `stage1_no_contrastive_t4.ipynb`: Stage 1 PIOC ablation.
-- `stage2_mixed_t4.ipynb`: Stage 2 with mixed clean and corrupted teacher views.
-- `stage2_clean_only_t4.ipynb`: clean-only teacher-view ablation.
-- `stage2_corrupted_only_t4.ipynb`: corrupted-only teacher-view ablation.
-- `stage2_no_contrastive_t4.ipynb`: Stage 2 PIOC ablation.
-- `student_inference_t4.ipynb`: inference from exported student weights.
+1. Encode each image with frozen Stable Diffusion 1.5. Run the U-Net at timestep 100 with a neutral prompt and sampled domain prompts using the same noisy latent.
+2. Extract 12 ResNet convolution activations and 9 transformer activations across four decoder blocks. Concatenate the taps per block to obtain 3840, 7680, 3840 and 1920 channels.
+3. Calculate the prompt residual as the prompted feature minus the neutral feature. Build an object-aware mask from full-image spectral saliency and ground-truth boxes. Resize the mask to each feature level and inject the scaled residual.
+4. Project the channels through bottlenecks, fuse features across scales, and apply learned upsampling and a PANet style bottom-up path. The detector FPN produces P2–P5 at strides 4, 8, 16 and 32.
+5. Train the RPN and RoI heads on neutral and prompted views. After detection warm-up, add JS consistency and PIOC losses on shared RoIs. PIOC includes object and class alignment, balanced uniformity and EMA prototype alignment.
 
-Each training notebook defaults to a two-iteration smoke run. Change `max_iters` to `20000` in each notebook for a full configured run. Set the `REPO_URL` and `BRANCH` cells to a remote branch containing this implementation before launching Colab. Stage 2 requires the selected Stage 1 checkpoint in Drive.
+The diffusion model stays frozen. The aggregation module, FPN, detector heads and PIOC projection head are trainable.
 
-## Data requirements
+### Stage 2 — Train the student
 
-Provide a VOC-style directory containing:
+The frozen teacher supplies FPN features and predictions on shared RoIs. The ResNet-101 student receives clean source images and learns from:
+
+- Detection losses against ground truth.
+- Feature distillation using spatial correlation matrices at corresponding FPN levels.
+- Classification distillation using temperature scaled KL divergence.
+- Box distillation using Smooth L1 on foreground RoIs.
+- Optional student PIOC regularization with its own EMA prototypes.
+
+Student PIOC is **disabled by default**. Student inference uses the exported detector alone.
+
+## Data and environment
+
+Install compatible versions of PyTorch, MMDetection 3.x, MMCV, MMEngine, Diffusers, Transformers, PyYAML, Pillow and NumPy. Use a GPU for practical diffusion training.
+
+Provide a VOC style directory with matching images and XML annotations.
 
 ```text
 SIM10K/
   JPEGImages/*.jpg
   Annotations/*.xml
-  ImageSets/Main/train.txt   # optional when both splits are generated
+  ImageSets/Main/train.txt
   ImageSets/Main/val.txt
 ```
 
-If both split files are absent, training creates a deterministic 90/10 split from annotated image IDs. Image-only archives cannot train the detector. The previously supplied SIM10K image archive does not establish that the matching XML annotations are included; add the annotations before starting a run. Stage 1 validation selects checkpoints by VOC AP@0.5 using 11-point interpolation.
+Set `dataset.root` in the Stage 1 and Stage 2 YAML files. If split files are absent, the configured split generation creates a deterministic held-out split from annotated images. The default longest image side is 512 pixels.
 
-## Local entry points
+## Train
 
-Install a compatible Python 3.10 / PyTorch / MMCV / MMDetection / Diffusers environment, then run from the repo root:
+Run commands from the repository root.
 
 ```bash
 python -m prc_diff.train_stage1 --config prc_diff/configs/stage1_default.yaml --work-dir work_dirs/stage1
+```
+
+Stage 1 writes logs, `latest.pth` and the best validation checkpoint to the work directory. Validation uses VOC AP at IoU 0.5 with 11-point interpolation. The optional `--max-iters 2` flag limits Stage 1 to a short run.
+
+Set `stage1.checkpoint` in `prc_diff/configs/stage2_mixed.yaml` or a copy of that config to the path of `work_dirs/stage1/best_source_validation.pth`. Then run
+
+```bash
 python -m prc_diff.train_stage2 --config prc_diff/configs/stage2_mixed.yaml --work-dir work_dirs/stage2 --export-student
 ```
 
-Stage 2 ablation configs are `stage2_clean_only.yaml` and `stage2_corrupted_only.yaml`. Set `stage1.checkpoint` to the selected Stage 1 checkpoint and fill the learning rates in the config. Stage 2 PIOC contrastive learning reuses the Stage 1 `pioc_loss`, applied to student RoI embeddings with a student-owned EMA prototype bank. It is enabled by default; set `contrastive.enabled: false` to disable it.
+Both trainers accept `--resume CHECKPOINT`. Stage 2 exports `student_inference.pth` when `--export-student` is set. The Stage 1 checkpoint must match the current teacher architecture.
 
-Student inference is available through `prc_diff.inference.predict_image(image_path, detector_config, checkpoint)`. Inference requires only the detector config and exported detector checkpoint, not Stable Diffusion or the teacher.
+## Student PIOC ablation
 
-## Method details and assumptions
+Use [student_pioc_ablation.ipynb](notebooks/student_pioc_ablation.ipynb) to compare Stage 2 runs with PIOC disabled and enabled. Set the teacher checkpoint in the notebook and set `RUN = True` to launch both experiments.
 
-The Stage 1 feature extractor uses frozen Stable Diffusion 1.5 U-Net taps and trainable four-level aggregation with MMDetection Faster R-CNN RPN/RoI heads. The Stage 2 student is a ResNet-101 FPN Faster R-CNN trained on clean source images using detection, spatial-correlation feature distillation, classification and foreground box KD, and optional PIOC regularization.
+The notebook holds the teacher, seed, data and training settings fixed. The enabled run uses `loss_weights.contrastive: 0.1` by default. It plots validation AP50 and detection loss. Repeat with multiple seeds to assess variation.
 
-Implementation defaults include cosine object/class alignment, balanced per-image log-mean uniformity, normalized weighted top-down pyramid fusion, equal Stage 2 correlation-level weights, λ_f=0.5, λ_o=1.0, and the detector baseline's SGD schedule. The SD1.5 extractor concatenates three internal ResNet activations per block and three transformer activations in each of L1–L3. Verify the configured channel counts and hook shapes against the selected Diffusers checkpoint before a full run.
+You can also copy the Stage 2 YAML and set `contrastive.enabled: true` for the enabled run. The clean-only and corrupted-only teacher view configurations are available in `prc_diff/configs/stage2_clean_only.yaml` and `stage2_corrupted_only.yaml`.
 
-The notebook archive and annotation provenance, final Stage 1 decoder tap/channel mapping, the exact PIOC equations if they differ from these defaults, and the final Stage 2 λ_contrastive remain items to confirm. See [`prc_diff/README.md`](prc_diff/README.md) for pipeline details and verification limits.
+Additional studies have notebooks that generate experiment configs, launch training and plot validation AP50. Set the checkpoint where requested and set `RUN = True` to launch.
+
+- [PIOC components](notebooks/pioc_components_ablation.ipynb) adds class, uniformity and prototype terms to object alignment.
+- [Distillation components](notebooks/distillation_ablation.ipynb) compares detection alone, each KD component and combined KD.
+- [Prompt composition](notebooks/prompt_composition_ablation.ipynb) trains teachers with individual prompts, paired prompts and independent attribute sampling. Distill each teacher with the same Stage 2 settings to compare student results.
+
+## Evaluate and run inference
+
+Both training stages evaluate on the validation split at the configured frequency and select the best checkpoint by AP50. To evaluate another dataset, configure the corresponding validation split and class mapping. The training entry points run training and validation together.
+
+For a single image, use the exported student from Stage 2.
+
+```python
+from prc_diff.inference import predict_image
+
+prediction = predict_image(
+    "path/to/image.jpg",
+    checkpoint="work_dirs/stage2/student_inference.pth",
+)
+print(prediction.pred_instances.bboxes)
+print(prediction.pred_instances.scores)
+```
+
+## Other notebooks
+
+- [Decoder feature maps](notebooks/sd15_decoder_feature_maps.ipynb) plots channel L2 magnitudes for ResNet and attention activations.
+- [Extract prompt residuals](notebooks/extract_prompt_residuals_colab.ipynb) saves labeled tensors to Google Drive and previews residual heatmaps.
+- [Analyze prompt residuals](notebooks/analyze_prompt_residuals_colab.ipynb) plots PCA and K-means results by decoder level.
+
+See [package documentation](prc_diff/README.md) for configuration details.

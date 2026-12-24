@@ -94,7 +94,8 @@ def main():
         p5,p95=estimate_saliency_percentiles((sample["image"] for sample in train_set),seed=cfg["seed"])
         cfg["mask"]["p5"],cfg["mask"]["p95"]=p5,p95
     prompt_sampler=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""),cfg.get("prompt_combinations"),cfg.get("prompt_attributes"))
-    view_builder=Stage1ViewBuilder(diffusion,prompt_sampler,diffusion_cfg.get("timestep",100),diffusion_cfg.get("neutral_prompt",""),p5,p95)
+    view_builder=Stage1ViewBuilder(diffusion,prompt_sampler,diffusion_cfg.get("timestep",100),diffusion_cfg.get("neutral_prompt",""),p5,p95,
+                                   sal_cfg.get("min_value",.3),sal_cfg.get("max_value",1.))
     detector,cfg_model=build_detector(cfg["model"]["detector_config"],device=device)
     detector.backbone.requires_grad_(False); detector.backbone.eval()
     aggregation=FeatureAggregation(cfg["model"]["decoder_channels"],cfg["model"].get("pyramid_channels",256),

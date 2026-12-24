@@ -13,8 +13,8 @@ student:
 view_sampling: {mode: mixed, p_clean: 0.25}
 roi: {foreground_iou: 0.5, background_iou: 0.05, max_foreground_per_object: 4, max_background: 4, align_size: 7}
 correlation: {max_resolution: 32, level_weights: [0.25, 0.25, 0.25, 0.25], epsilon: 1.0e-8, pooling: average}
-kd: {temperature: 2.0, box_weight: 1.0}
-contrastive: {enabled: true}
+kd: {temperature: 2.0, classification_weight: 1.0, box_weight: 1.0}
+contrastive: {enabled: false, object_weight: 1.0}
 loss_weights: {feature: 0.5, object: 1.0, contrastive: 0.1}
 training:
   epochs: 50

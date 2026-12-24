@@ -9,21 +9,27 @@ def _pad_stack(images):
     h=(h+63)//64*64; w=(w+63)//64*64
     return torch.stack([F.pad(x,(0,w-x.shape[-1],0,h-x.shape[-2])) for x in images])
 
-def _masks(batch, feature_sizes, p5=None, p95=None, device=None):
+def _masks(batch, feature_sizes, p5=None, p95=None, device=None, min_value=.3, max_value=1.):
     result=[]
+    height=max(x.shape[-2] for x in batch["images"])
+    width=max(x.shape[-1] for x in batch["images"])
+    height=(height+63)//64*64; width=(width+63)//64*64
     for image,boxes in zip(batch["images"],batch["boxes"]):
         sal=spectral_residual_saliency(image)
-        result.append(object_aware_mask(sal,boxes,p5,p95))
+        mask=object_aware_mask(sal,boxes,p5,p95,min_value,max_value)
+        result.append(F.pad(mask,(0,width-mask.shape[-1],0,height-mask.shape[-2]),value=1.))
     size_map={k:v for k,v in feature_sizes.items()}
     per_image=[resize_mask(m,size_map) for m in result]
     return {k:torch.cat([item[k] for item in per_image],0).to(device) for k in size_map}
 
 class Stage1ViewBuilder:
     """Extract one neutral and K prompted feature batches with shared z_t/noise."""
-    def __init__(self, diffusion, prompt_sampler, timestep=100, neutral_prompt="", p5=None, p95=None):
+    def __init__(self, diffusion, prompt_sampler, timestep=100, neutral_prompt="", p5=None, p95=None,
+                 min_value=.3, max_value=1.):
         self.diffusion,self.prompt_sampler=diffusion,prompt_sampler
         self.timestep,self.neutral_prompt,self.p5,self.p95=timestep,neutral_prompt,p5,p95
         self.last_metadata=None
+        self.mask_bounds=(min_value,max_value)
     @torch.no_grad()
     def __call__(self,batch,strength):
         if self.p5 is None or self.p95 is None:
@@ -34,13 +40,14 @@ class Stage1ViewBuilder:
         view_prompts=[[prompts[i][k] for i in range(len(images))] for k in range(self.prompt_sampler.k)]
         neutral,prompted,_=self.diffusion.multi_view(images,view_prompts,self.timestep,neutral_prompt=self.neutral_prompt)
         sizes={k:v.shape[-2:] for k,v in neutral.items()}
-        masks=_masks(batch,sizes,self.p5,self.p95,images.device)
+        masks=_masks(batch,sizes,self.p5,self.p95,images.device,*self.mask_bounds)
         return [neutral]+[inject_prompt_residual(neutral,p,masks,strength) for p in prompted]
 
 class Stage2ViewBuilder:
     """Apply sampled clean/corrupted teacher views; student inputs remain untouched."""
-    def __init__(self,diffusion,neutral_prompt="",p5=None,p95=None):
+    def __init__(self,diffusion,neutral_prompt="",p5=None,p95=None,min_value=.3,max_value=1.):
         self.diffusion,self.neutral_prompt,self.p5,self.p95=diffusion,neutral_prompt,p5,p95
+        self.mask_bounds=(min_value,max_value)
     @torch.no_grad()
     def __call__(self,batch,view_configs):
         if self.p5 is None or self.p95 is None:
@@ -61,7 +68,7 @@ class Stage2ViewBuilder:
         corrupted=[i for i,c in enumerate(view_configs) if not c["clean"]]
         if not corrupted: return neutral
         sizes={k:v.shape[-2:] for k,v in neutral.items()}
-        masks=_masks(batch,sizes,self.p5,self.p95,images.device)
+        masks=_masks(batch,sizes,self.p5,self.p95,images.device,*self.mask_bounds)
         out={k:v.clone() for k,v in neutral.items()}
         for timestep in timesteps.unique(sorted=True).tolist():
             indices=[i for i in corrupted if int(view_configs[i]["timestep"])==timestep]

@@ -23,16 +23,17 @@ class StudentPIOCRegularizer:
     embeddings. Teacher embeddings/prototypes are not transferred by this term.
     """
     def __init__(self, enabled=False, class_weight=1., uniformity_weight=1.,
-                 prototype_weight=1., uniformity_t=1., prototypes=None):
+                 prototype_weight=1., uniformity_t=1., prototypes=None, object_weight=1.):
         self.enabled=enabled; self.class_weight=class_weight
         self.uniformity_weight=uniformity_weight; self.prototype_weight=prototype_weight
         self.uniformity_t=uniformity_t; self.prototypes=prototypes
+        self.object_weight=object_weight
     def __call__(self, embeddings, roi_set):
         if not self.enabled:
             zero=embeddings.sum()*0
             return {"total":zero,"object":zero,"class":zero,"uniformity":zero,"prototype":zero}
         losses=pioc_loss(embeddings.float(),roi_set,self.class_weight,self.uniformity_weight,
-                         self.prototype_weight,self.uniformity_t,self.prototypes)
+                         self.prototype_weight,self.uniformity_t,self.prototypes,self.object_weight)
         if self.prototypes is not None and roi_set.is_foreground.any():
             foreground=roi_set.is_foreground
             self.prototypes.update(embeddings.detach()[foreground],roi_set.labels[foreground])
@@ -111,16 +112,17 @@ def stage2_distillation_losses(student_pyramid, teacher_pyramid, s_logits, t_log
                                s_deltas, t_deltas, foreground, lambda_feature=1.,
                                lambda_object=1., lambda_box=1., contrastive=None,
                                student_embeddings=None,
-                               lambda_contrastive=.1, correlation_config=None, roi_set=None):
+                               lambda_contrastive=.1, correlation_config=None, roi_set=None, kd_temperature=2.,
+                               kd_class_weight=1.):
     correlation_config=correlation_config or {}
     corr = spatial_correlation_loss(student_pyramid, teacher_pyramid,
         level_weights=correlation_config.get("level_weights"),
         max_resolution=correlation_config.get("max_resolution",32),
         eps=correlation_config.get("epsilon",1e-8))
-    kd = object_kd_losses(s_logits, t_logits, s_deltas, t_deltas, foreground, box_weight=lambda_box)
+    kd = object_kd_losses(s_logits, t_logits, s_deltas, t_deltas, foreground, temperature=kd_temperature, box_weight=lambda_box)
     cd = contrastive(student_embeddings,roi_set) if contrastive is not None and student_embeddings is not None else {
         "total":corr*0,"object":corr*0,"class":corr*0,"uniformity":corr*0,"prototype":corr*0}
-    total = lambda_feature * corr + lambda_object * (kd["classification"] + kd["box"]) + lambda_contrastive * cd["total"]
+    total = lambda_feature * corr + lambda_object * (kd_class_weight*kd["classification"] + kd["box"]) + lambda_contrastive * cd["total"]
     return {"total": total, "correlation": corr, "classification_kd": kd["classification"],
             "box_kd": kd["box"], "contrastive": cd["total"],
             "contrastive_object":cd["object"],"contrastive_class":cd["class"],
@@ -168,7 +170,8 @@ class Stage2Trainer:
             losses=stage2_distillation_losses(tuple(student_pyramid[:4]),targets["pyramid"],logits,targets["logits"],
                 deltas,targets["deltas"],targets["roi_set"].is_foreground,
                 feature_weight,object_weight,self.cfg.get("kd",{}).get("box_weight",1.),self.student_contrastive,
-                embeddings,weights.get("contrastive",.1),self.cfg.get("correlation",{}),targets["roi_set"])
+                embeddings,weights.get("contrastive",.1),self.cfg.get("correlation",{}),targets["roi_set"],
+                self.cfg.get("kd",{}).get("temperature",2.), self.cfg.get("kd",{}).get("classification_weight",1.))
             detection=_sum_detection_losses(det_losses)
             losses["detection"]=detection; losses["total"]=detection+losses["total"]
         self.optimizer.zero_grad(set_to_none=True); self.scaler.scale(losses["total"]).backward()
