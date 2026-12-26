@@ -110,3 +110,7 @@ If you use PRC-Diff or its code in your research, please cite this repository.
   url = {https://github.com/MahdiGolizadeh/PRC-Diff}
 }
 ```
+
+## Domain generalization benchmarks
+
+See [DG pipeline and Colab notebooks](DG_PIPELINE.md) for the five source-to-target protocols, data preparation, training and evaluation.

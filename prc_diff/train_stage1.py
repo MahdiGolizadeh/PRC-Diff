@@ -8,7 +8,8 @@ from torch.utils.data import DataLoader
 
 from .aggregation import FeatureAggregation
 from .config import load_config
-from .data import Sim10KDataset, DetectionTransform, detection_collate, ensure_voc_splits
+from .data import DetectionTransform, detection_collate, ensure_voc_splits
+from .dg_data import build_dataset
 from .diffusion import SD15FeatureExtractor
 from .mmdet_adapter import build_detector, make_data_samples, FasterRCNNHeadAdapter
 from .perturbation import InjectionStrengthScheduler, estimate_saliency_percentiles
@@ -78,11 +79,11 @@ def main():
     args=parser.parse_args(); cfg=load_config(args.config); seed_everything(cfg["seed"])
     device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     transform=DetectionTransform(cfg["dataset"].get("max_size"),cfg["dataset"].get("pad_divisor",64))
-    if cfg["dataset"].get("auto_create_split",True):
+    if cfg["dataset"].get("type","voc") == "voc" and cfg["dataset"].get("auto_create_split",True):
         ensure_voc_splits(cfg["dataset"]["root"],cfg["dataset"].get("train_split","train"),
             cfg["dataset"].get("val_split","val"),cfg["dataset"].get("val_fraction",.1),cfg["seed"])
-    train_set=Sim10KDataset(cfg["dataset"]["root"],cfg["dataset"].get("train_split","train"),cfg["dataset"]["classes"],transform=transform)
-    val_set=Sim10KDataset(cfg["dataset"]["root"],cfg["dataset"].get("val_split","val"),cfg["dataset"]["classes"],transform=transform)
+    train_set=build_dataset(cfg,"train",transform)
+    val_set=build_dataset(cfg,"val",transform)
     workers=cfg["training"].get("workers",0); batch_size=cfg["training"].get("batch_size",2)
     train_loader=DataLoader(train_set,batch_size=batch_size,shuffle=True,num_workers=workers,collate_fn=detection_collate)
     val_loader=DataLoader(val_set,batch_size=1,shuffle=False,num_workers=workers,collate_fn=detection_collate)
@@ -96,7 +97,7 @@ def main():
     prompt_sampler=PromptSampler(diffusion_cfg.get("prompt_count",2),diffusion_cfg.get("prompt_seed",cfg["seed"]),cfg.get("prompts"),diffusion_cfg.get("neutral_prompt",""),cfg.get("prompt_combinations"),cfg.get("prompt_attributes"))
     view_builder=Stage1ViewBuilder(diffusion,prompt_sampler,diffusion_cfg.get("timestep",100),diffusion_cfg.get("neutral_prompt",""),p5,p95,
                                    sal_cfg.get("min_value",.3),sal_cfg.get("max_value",1.))
-    detector,cfg_model=build_detector(cfg["model"]["detector_config"],device=device)
+    detector,cfg_model=build_detector(cfg["model"]["detector_config"],device=device,num_classes=len(cfg["dataset"]["classes"]))
     detector.backbone.requires_grad_(False); detector.backbone.eval()
     aggregation=FeatureAggregation(cfg["model"]["decoder_channels"],cfg["model"].get("pyramid_channels",256),
                                    cfg["model"].get("aggregation_bottleneck_channels",512))

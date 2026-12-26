@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 import torch
 
-def build_detector(config_path, checkpoint=None, device="cpu"):
+def build_detector(config_path, checkpoint=None, device="cpu", num_classes=None):
     try:
         from mmengine.config import Config
         from mmengine.runner import load_checkpoint
@@ -18,6 +18,8 @@ def build_detector(config_path, checkpoint=None, device="cpu"):
     except ImportError as exc:
         raise ImportError("MMDetection 3.x, MMEngine, and a compatible MMCV build are required") from exc
     cfg = Config.fromfile(str(config_path))
+    if num_classes is not None:
+        cfg.model.roi_head.bbox_head.num_classes = num_classes
     detector = MODELS.build(cfg.model)
     detector.init_weights()
     if checkpoint: load_checkpoint(detector, str(checkpoint), map_location="cpu", strict=False)

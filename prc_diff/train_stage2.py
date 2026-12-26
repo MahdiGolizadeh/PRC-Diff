@@ -8,7 +8,8 @@ import yaml
 
 from .aggregation import FeatureAggregation
 from .config import load_config
-from .data import Sim10KDataset, DetectionTransform, detection_collate, ensure_voc_splits
+from .data import DetectionTransform, detection_collate, ensure_voc_splits
+from .dg_data import build_dataset
 from .diffusion import SD15FeatureExtractor
 from .mmdet_adapter import build_detector, make_data_samples, FasterRCNNHeadAdapter
 from .prompts import PromptSampler
@@ -70,17 +71,17 @@ def main():
         raise ValueError("Set feature/object KD weights from the underlying detector baseline or experimental selection")
     device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     transform=DetectionTransform(stage1_cfg["dataset"].get("max_size",1024),stage1_cfg["dataset"].get("pad_divisor",64))
-    if cfg["dataset"].get("auto_create_split",True):
+    if cfg["dataset"].get("type","voc") == "voc" and cfg["dataset"].get("auto_create_split",True):
         ensure_voc_splits(cfg["dataset"]["root"],cfg["dataset"].get("train_split","train"),
             cfg["dataset"].get("val_split","val"),cfg["dataset"].get("val_fraction",.1),cfg["seed"])
-    train_set=Sim10KDataset(cfg["dataset"]["root"],cfg["dataset"].get("train_split","train"),cfg["dataset"]["classes"],transform=transform)
-    val_set=Sim10KDataset(cfg["dataset"]["root"],cfg["dataset"].get("val_split","val"),cfg["dataset"]["classes"],transform=transform)
+    train_set=build_dataset(cfg,"train",transform)
+    val_set=build_dataset(cfg,"val",transform)
     train_loader=DataLoader(train_set,batch_size=cfg["training"].get("batch_size",2),shuffle=True,
         num_workers=cfg["training"].get("workers",0),collate_fn=detection_collate)
     val_loader=DataLoader(val_set,batch_size=1,shuffle=False,num_workers=cfg["training"].get("workers",0),collate_fn=detection_collate)
 
     # Reconstruct the selected Stage 1 model and load its trainable teacher checkpoint.
-    teacher_detector,_=build_detector(stage1_cfg["model"]["detector_config"],device=device)
+    teacher_detector,_=build_detector(stage1_cfg["model"]["detector_config"],device=device,num_classes=len(cfg["dataset"]["classes"]))
     teacher_agg=FeatureAggregation(stage1_cfg["model"]["decoder_channels"],stage1_cfg["model"].get("pyramid_channels",256),
                                    stage1_cfg["model"].get("aggregation_bottleneck_channels",512))
     teacher_model=Stage1TrainableModel(teacher_agg,teacher_detector,stage1_cfg["model"].get("roi_size",7),len(stage1_cfg["dataset"]["classes"]),
@@ -104,7 +105,7 @@ def main():
                                   stage1_cfg["mask"].get("min_value",.3),stage1_cfg["mask"].get("max_value",1.))
     target_generator=TeacherTargetGenerator(teacher_detector,roi_cfg=cfg.get("roi"))
 
-    student_detector,_=build_detector(cfg["student"]["detector_config"],cfg["student"].get("init_checkpoint"),device)
+    student_detector,_=build_detector(cfg["student"]["detector_config"],cfg["student"].get("init_checkpoint"),device,num_classes=len(cfg["dataset"]["classes"]))
     student=StudentDetector(student_detector,cfg.get("roi",{}).get("align_size",7),
                             stage1_cfg["model"].get("embedding_dim",128)).to(device)
     optimizer=_optimizer(student,cfg)
@@ -189,7 +190,7 @@ def main():
         selected_state=torch.load(selected,map_location="cpu",weights_only=False) if selected.exists() else {"student":student.state_dict()}
         full=selected_state["student"]
         detector_state={key[len("detector."):]:value for key,value in full.items() if key.startswith("detector.")}
-        torch.save({"state_dict":detector_state,"config":cfg["student"]["detector_config"]},work/"student_inference.pth")
+        torch.save({"state_dict":detector_state,"config":cfg["student"]["detector_config"],"classes":cfg["dataset"]["classes"]},work/"student_inference.pth")
     diffusion.close()
 
 if __name__=="__main__": main()
